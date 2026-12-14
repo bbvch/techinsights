@@ -1,0 +1,110 @@
+---
+title: "Genuinely verified: a hackathon day with the Swiss e-ID"
+description: "Five people, one day, the swiyu sandbox: what it takes to issue and verify a digital diploma on Switzerland's new e-ID trust infrastructure, and where it still gets stuck."
+authors:
+  - osmanarikan
+  - leonschoenawa
+date: 2026-12-14
+tags: [security, architecture]
+---
+
+_The Swiss e-ID is coming, and with it a government trust infrastructure that companies, public authorities and individuals can use to issue and verify digital credentials. We wanted to find out what that feels like in practice. Five people, one day, the federal government's swiyu sandbox and the swiyu wallet on an iPhone._
+
+On 28 September 2025, Switzerland narrowly voted yes to the e-ID. Since then, a lot has been written about data protection and security, but little about what it is like to build something on this infrastructure. That is exactly what we wanted to find out at our hackathon "Echt geprüft" ("Genuinely verified"). The goal was deliberately not a finished product, but an honest sense of what works today and where things get stuck.
+
+{/* truncate */}
+
+## Contents
+
+1. [The use case: forged diplomas](#the-use-case-forged-diplomas)
+2. [How swiyu is built](#how-swiyu-is-built)
+3. [Trust is not optional](#trust-is-not-optional)
+4. [Error messages that say nothing](#error-messages-that-say-nothing)
+5. [One scan, one credential](#one-scan-one-credential)
+6. [Revocation is pull, not push](#revocation-is-pull-not-push)
+7. [The unspectacular part: keys in a team](#the-unspectacular-part-keys-in-a-team)
+8. [Conclusion](#conclusion)
+9. [Further reading](#further-reading)
+
+## The use case: forged diplomas
+
+Forged diplomas are a real problem in healthcare. Our common thread was therefore a hospital hiring a doctor. In this deliberately simplified scenario, the flow goes like this:
+
+1. The **university** issues the diploma as a digital credential into the graduate's wallet.
+2. During the application process, the **hospital** shows a QR code. The applicant scans it and shares her diploma, and the hospital immediately sees whether it is genuine and valid.
+3. If the diploma is later **revoked**, the hospital should find out about it.
+
+Our guiding metaphor: swiyu is like a stage provided by the federal government, complete with lighting and sound. We develop our own performance on it and use the building blocks the government provides, with no registry and no cryptography of our own.
+
+## How swiyu is built
+
+Anyone working with swiyu for the first time mostly has to let go of one assumption: issuers and verifiers normally do not talk to each other directly. The wallet carries the credential between the two. Public registries help with verification.
+
+- **Issuer and verifier** are ready-made containers from the federal government (`swiyu-issuer`, `swiyu-verifier`) that you run yourself. You control them through a management API, and they generate the QR codes and handle the protocols.
+- **The wallet** on the phone receives credentials (OpenID for Verifiable Credential Issuance) and presents them (OpenID for Verifiable Presentations). The credentials themselves are SD-JWTs: the holder can disclose individual fields without revealing everything.
+- **The Base Registry** publishes DIDs and the associated DID documents with public keys (`did:webvh`).
+- **The Status Registry** hosts the status lists used to revoke credentials.
+- **The Trust Registry** confirms which organization is behind a DID.
+
+So the hospital does not trust the diploma because the university says so. It trusts it because the signature matches the university's DID, that DID is listed in the federal registry, and the federal government confirms that it belongs to the university.
+
+## Trust is not optional
+
+Onboarding went surprisingly smoothly, and by early afternoon we were done: we registered our organization, subscribed to API access, and generated and published keys and a DID with the federal government's DID Toolbox. After a little over two hours, our first DID was in the registry. Issuer and verifier were running in Docker, and a cloudflared tunnel made them reachable from the phone.
+
+Then came the first scan with the sandbox wallet, and with it a reality check: "Request blocked – `unverified_actor`". The wallet had fetched our issuer's metadata, checked it and aborted before even requesting a credential. The reason: our DID had no _Identity Trust Statement_, meaning no confirmation from the federal government of who is behind it.
+
+We had planned the Trust Registry as a stretch goal and prepared a plan B "without Trust Registry" as a fallback. Both were wrong. The sandbox wallet enforces this confirmation for issuers and verifiers alike, with no switch and no exceptions. In hindsight, that is exactly right: an infrastructure whose whole purpose is trust should not trust strangers.
+
+The good news: in the sandbox, trust onboarding is automated. Start the profile verification in the portal, sign a proof of possession with your own key, and a few minutes later the trust statement is in the registry. One setting was still missing, and we had not found it in the documentation: by default, the issuer only accepts trust statements from the production hosts. For the sandbox, you have to explicitly set `APPLICATION_ACCEPTEDREGISTRYHOSTS` to the `*.swiyu-int.admin.ch` hosts.
+
+## Error messages that say nothing
+
+We spent most of the day not building but searching. For us, the wallet reported very different problems with the same error messages: "Ungültiger Nachweis" ("invalid credential") when issuing, "Ungültige Überprüfung" ("invalid verification") when verifying. Behind them, in our case, were very different causes:
+
+- **A trailing space** at the end of the configured URL. The issuer copies the value unchecked into all its metadata, and the wallet can no longer resolve the address afterwards.
+- **A clock running fast.** The wallet checks the issuer's signed metadata with a tolerance of only 15 seconds. The laptop our issuer first ran on was eight minutes ahead. The clock is part of the chain of trust, and it is the last thing you think of when debugging.
+- **The wrong response format.** The verifier offers two variants, unencrypted and encrypted. The iOS wallet only supports the encrypted one. With the other, it does fetch the request but never sends anything back and just shows "Ungültige Überprüfung".
+
+We did not find the last two causes in the documentation but in the wallet's source code. The fact that the iOS and Android wallets are open source on GitHub made them the single most valuable tool of the day. On top of that, we built a small Node script that reproduces the wallet's checks: fetch the metadata, verify the signature against the DID, measure the clock skew, look up the trust statement. It told us in seconds what would otherwise have taken half an hour with the phone.
+
+## One scan, one credential
+
+Originally, the hospital wanted to see two things at once: the applicant's e-ID and her diploma, so that the names could be matched. The DCQL query language does allow this. In our test, however, the iOS wallet shared exactly one credential per verification, and the verifier rejected the response because the second one was missing.
+
+At first, we built two scans in a row. That felt wrong, and for us it was. The better answer lay in the model itself: through _holder binding_, a diploma is bound to a key that exists only in the holder's wallet. When presenting the credential, the wallet signs with this key, so a copied diploma on someone else's phone gets caught. In this case, the question "Is this really this person?" belongs at the start of the chain. In the final version, the **university** verifies the e-ID before issuing, and the **hospital** only verifies the diploma. The hospital could of course verify the e-ID as well, with a second scan, but we decided against it for our use case.
+
+One more detail about the e-ID itself that cost us time: the credential type of the beta ID (`vct`) has changed, and the cookbook still lists the old value. With it, the wallet only reports that it has no matching credential. We found the new value in a third-party library, not in the documentation.
+
+## Revocation is pull, not push
+
+For the next act, we had pictured this: the university revokes a diploma, and an alarm goes off at the hospital. Technically, revocation works through status lists: each credential gets a slot in a public list with two bits per entry, and the issuer sets it to "revoked" or "suspended" there.
+
+What we learned: this list does not notify anyone. The verifier checks the status at presentation time; after that, the hospital only knows what it asks for itself. A revocation after the hire goes unnoticed as long as nobody queries the list again. Our hospital therefore stores the list URL and index from the verified diploma and checks back regularly. It is a small thing, but exactly the kind of flow that is still missing today.
+
+## The unspectacular part: keys in a team
+
+The toughest problems were not cryptographic but organizational:
+
+- **One set of tokens supports only one issuer.** Access to the Status Registry runs through a refresh token that rotates with every use. If two team members each start an issuer with the same tokens, the second one locks out the first. Without a valid token, you cannot write status lists, and therefore cannot revoke credentials either.
+- **Secrets in Git.** We had to share the tokens and private keys within the team and deliberately put them in the repository for that. The easiest route for a hackathon, but not a lasting solution for secrets.
+- **The management API has no login.** It is meant to run behind a backend and rejects requests from the browser via CORS. Expose it publicly through a tunnel, and it is public for everyone.
+- **The images are only available for amd64.** On Macs with Apple silicon they run under emulation, but without any problems.
+
+Out of these experiences, a setup wizard for our app emerged the following night. It guides you through tooling, API access, your own DID, trust onboarding and startup. Each person gets their own organization and their own set of tokens, and secrets stay local.
+
+## Conclusion
+
+- **The infrastructure holds up.** With the federal government's containers and registries, we had an end-to-end flow within a day: the university issues, the wallet stores, the hospital verifies. We did not have to write any cryptography ourselves.
+- **Trust comes first.** Trust onboarding is not a formality at the end but the prerequisite for the wallet to talk to you at all. It belongs at the start of every project.
+- **The tooling is young.** Cookbooks lag behind the code, error messages are generic, versions change. The wallets' open-source code helps with debugging, if you are willing to read it.
+- **The interesting questions lie between the building blocks.** Who verifies identity, who finds out about a revocation, who holds the keys? swiyu provides the stage. Someone has to orchestrate the actual flows, and that is where the real work lies.
+
+## Further reading
+
+- [swiyu: the federal government's trust infrastructure](https://swiyu.admin.ch/)
+- [swiyu cookbooks](https://swiyu-admin-ch.github.io/cookbooks/)
+- [swiyu wallet for iOS (source code)](https://github.com/swiyu-admin-ch/eidch-ios-wallet)
+- [swiyu wallet for Android (source code)](https://github.com/swiyu-admin-ch/eidch-android-wallet)
+- [swiyu-issuer](https://github.com/swiyu-admin-ch/swiyu-issuer)
+- [swiyu-verifier](https://github.com/swiyu-admin-ch/swiyu-verifier)

@@ -1,0 +1,99 @@
+_Die Schweizer e-ID kommt, und mit ihr eine staatliche Vertrauensinfrastruktur, über die Unternehmen, Behörden und Privatpersonen digitale Nachweise ausstellen und prüfen können. Wir wollten wissen, wie sich das in der Praxis anfühlt. Fünf Leute, ein Tag, die swiyu Sandbox des Bundes und die swiyu-Wallet auf einem iPhone._
+
+Am 28. September 2025 hat die Schweiz knapp Ja gesagt zur e-ID. Seither ist viel über Datenschutz und Sicherheit geschrieben worden, aber wenig darüber, wie es sich anfühlt, auf dieser Infrastruktur etwas zu bauen. Genau das wollten wir an unserem Hackathon «Echt geprüft» herausfinden. Das Ziel war bewusst nicht ein fertiges Produkt, sondern ein ehrliches Gefühl dafür, was heute geht und wo es hakt.
+
+## Inhalt
+
+1. [Der Use Case: gefälschte Diplome](#der-use-case-gefälschte-diplome)
+2. [Wie swiyu aufgebaut ist](#wie-swiyu-aufgebaut-ist)
+3. [Vertrauen ist nicht optional](#vertrauen-ist-nicht-optional)
+4. [Fehlermeldungen, die nichts sagen](#fehlermeldungen-die-nichts-sagen)
+5. [Ein Scan, ein Nachweis](#ein-scan-ein-nachweis)
+6. [Widerruf ist Pull, nicht Push](#widerruf-ist-pull-nicht-push)
+7. [Der unspektakuläre Teil: Schlüssel im Team](#der-unspektakuläre-teil-schlüssel-im-team)
+8. [Fazit](#fazit)
+9. [Weiterführende Links](#weiterführende-links)
+
+## Der Use Case: gefälschte Diplome
+
+Gefälschte Diplome sind im Gesundheitswesen ein reales Problem. Unser roter Faden war deshalb ein Spital, das eine Ärztin einstellt. Der Ablauf in diesem bewusst vereinfachten Szenario ist folgendermassen:
+
+1. Die **Universität** stellt das Diplom als digitalen Nachweis in die Wallet der Absolventin aus.
+2. Das **Spital** zeigt bei der Bewerbung einen QR-Code. Die Bewerberin scannt ihn, teilt ihr Diplom, und das Spital sieht sofort, ob es echt und gültig ist.
+3. Wird das Diplom später **widerrufen**, soll das Spital davon erfahren.
+
+Unser Leitbild dabei: swiyu ist wie eine vom Bund bereitgestellte Bühne samt Technik. Wir entwickeln darauf unseren eigenen Ablauf und nutzen die vorhandenen Bausteine des Bundes, ohne eigenes Register und ohne eigene Kryptografie.
+
+## Wie swiyu aufgebaut ist
+
+Wer zum ersten Mal mit swiyu arbeitet, muss sich vor allem von einer Vorstellung verabschieden: Aussteller und Prüfer reden im Normalfall nicht direkt miteinander. Die Wallet vermittelt den Nachweis zwischen beiden. Öffentliche Register helfen bei der Prüfung.
+
+- **Issuer und Verifier** sind fertige Container des Bundes (`swiyu-issuer`, `swiyu-verifier`), die man selbst betreibt. Man spricht sie über eine Management-API an, sie erzeugen die QR-Codes und erledigen die Protokolle.
+- **Die Wallet** auf dem Handy holt Nachweise ab (OpenID for Verifiable Credential Issuance) und zeigt sie vor (OpenID for Verifiable Presentations). Die Nachweise selbst sind SD-JWTs: Die Inhaberin kann einzelne Felder offenlegen, ohne alles preiszugeben.
+- **Das Base Registry** veröffentlicht DIDs und die zugehörigen DID-Dokumente mit öffentlichen Schlüsseln (`did:webvh`).
+- **Das Status Registry** hält die Statuslisten, über die Nachweise widerrufen werden.
+- **Das Trust Registry** bestätigt, welche Organisation hinter einer DID steht.
+
+Das Spital vertraut dem Diplom also nicht, weil die Universität es ihm sagt. Es vertraut ihm, weil die Signatur zur DID der Universität passt, diese DID im Register des Bundes steht und der Bund bestätigt, dass sie zur Universität gehört.
+
+## Vertrauen ist nicht optional
+
+Bis zum frühen Nachmittag lief das Onboarding erstaunlich glatt: Organisation registriert, API-Zugang abonniert, Schlüssel und DID mit der DID Toolbox des Bundes erzeugt und veröffentlicht. Nach gut zwei Stunden stand unsere erste DID im Register. Issuer und Verifier liefen in Docker, ein
+cloudflared-Tunnel machte sie für das Handy erreichbar.
+
+Dann der erste Scan mit der Sandbox Wallet, und die Ernüchterung: «Request blocked – unverified*actor». Die Wallet hatte die Metadaten unseres Issuers geholt, geprüft und abgebrochen, noch bevor sie überhaupt einen Nachweis anforderte. Der Grund: Unsere DID hatte kein \_Identity Trust Statement*, also keine Bestätigung des Bundes, wer hinter ihr steht.
+
+Wir hatten das Trust Registry als Kür eingeplant und für den Notfall einen Plan B «ohne Trust Registry» vorbereitet. Beides war falsch. Die Sandbox Wallet erzwingt die Bestätigung für Aussteller und Prüfer, ohne Schalter und ohne Ausnahme. Das ist im Rückblick genau richtig: Eine Infrastruktur, deren Zweck Vertrauen ist, sollte Unbekannten nicht vertrauen.
+
+Die gute Nachricht: In der Sandbox ist das Trust-Onboarding automatisiert. Profilverifizierung im Portal starten, mit dem eigenen Schlüssel einen Besitznachweis signieren, und wenige Minuten später stand das Trust Statement im Register. Eine Einstellung fehlte noch, und die hatten wir in der Dokumentation nicht gefunden: Der Issuer akzeptiert standardmässig nur Trust Statements von den Produktions-Hosts. Für die Sandbox muss man `APPLICATION_ACCEPTEDREGISTRYHOSTS` explizit auf die `*.swiyu-int.admin.ch`-Hosts setzen.
+
+## Fehlermeldungen, die nichts sagen
+
+Den grössten Teil des Tages haben wir nicht mit Bauen verbracht, sondern mit Suchen. Die Wallet meldete bei uns ganz unterschiedliche Probleme mit denselben Fehlermeldungen: «Ungültiger Nachweis» beim Ausstellen, «Ungültige Überprüfung» beim Prüfen. Dahinter verbargen sich bei uns sehr unterschiedliche Ursachen:
+
+- **Ein Leerzeichen** am Ende der konfigurierten URL. Der Issuer übernimmt den Wert ungeprüft in alle Metadaten, die Wallet kann die Adresse danach nicht mehr auflösen.
+- **Eine falsch gehende Uhr.** Die Wallet prüft die signierten Metadaten des Issuers mit nur 15 Sekunden Toleranz. Der Laptop, auf dem unser Issuer zuerst lief, ging acht Minuten vor. Die Uhrzeit ist Teil der Vertrauenskette, und daran denkt man beim Debuggen zuletzt.
+- **Das falsche Antwortformat.** Der Verifier bietet zwei Varianten an, unverschlüsselt und verschlüsselt. Die iOS-Wallet kennt nur die verschlüsselte. Bei der anderen holt sie die Anfrage zwar ab, schickt aber nichts zurück und zeigt nur «Ungültige Überprüfung».
+
+Gefunden haben wir die letzten beiden Ursachen nicht in der Doku, sondern im Quellcode der Wallet. Dass die Wallets für iOS und Android offen auf GitHub liegen, war an diesem Tag das wertvollste Werkzeug überhaupt. Dazu haben wir uns ein kleines Node-Skript gebaut, das die Prüfungen der Wallet nachstellt: Metadaten holen, Signatur gegen die DID prüfen, Zeitabweichung messen, Trust Statement suchen. Es sagt in Sekunden, wofür wir mit dem Handy eine halbe Stunde gebraucht hätten.
+
+## Ein Scan, ein Nachweis
+
+Ursprünglich wollte das Spital zwei Dinge auf einmal sehen: die e-ID der Bewerberin und ihr Diplom, damit sich die Namen abgleichen lassen. Die Abfragesprache DCQL erlaubt das auch. In unserem Test teilt die iOS-Wallet pro Prüfung aber genau einen Nachweis, und der Verifier lehnte die Antwort ab, weil der zweite fehlte.
+
+Zuerst haben wir zwei Scans nacheinander gebaut. Das fühlte sich falsch an, und für uns war es das auch. Die bessere Antwort lag im Modell selbst: Ein Diplom ist per _Holder Binding_ an einen Schlüssel gebunden, der nur in der Wallet der Inhaberin liegt. Beim Vorzeigen signiert die Wallet mit diesem Schlüssel, ein kopiertes Diplom auf einem fremden Handy fällt also auf. Die Frage «Ist das wirklich diese Person?» gehört in diesem Fall an den Anfang der Kette. In der fertigen Version prüft die **Universität** vor dem Ausstellen die e-ID, und das **Spital** prüft nur noch das Diplom. Natürlich kann das **Spital** die e-ID zusätzlich auch prüfen. In unserem Use Case haben wir uns aber dagegen entschieden.
+
+Zur e-ID selbst noch ein Detail, das Zeit gekostet hat: Der Typ der Beta-ID (`vct`) hat sich geändert, das Cookbook nennt noch den alten Wert. Mit diesem meldet die Wallet nur, sie habe keinen passenden Nachweis. Den neuen Wert fanden wir in einer Drittbibliothek, nicht in der Doku.
+
+## Widerruf ist Pull, nicht Push
+
+Für den nächsten Auftritt hatten wir uns vorgestellt: Die Universität widerruft ein Diplom, und beim Spital geht ein Alarm los. Technisch funktioniert der Widerruf über Statuslisten: Jeder Nachweis bekommt einen Platz in einer öffentlichen Liste mit zwei Bit pro Eintrag, und der Issuer setzt dort «widerrufen» oder «gesperrt».
+
+Was wir dabei gelernt haben: Diese Liste meldet niemandem etwas. Der Verifier prüft den Status beim Vorzeigen, danach weiss das Spital nur, was es selbst nachfragt. Ein Widerruf nach der Anstellung bleibt unbemerkt, solange niemand die Liste erneut abfragt. Unser Spital merkt sich deshalb Listen-Adresse und Index aus dem geprüften Diplom und fragt regelmässig nach. Das ist eine kleine Sache, aber genau die Art von Ablauf, die heute noch fehlt.
+
+## Der unspektakuläre Teil: Schlüssel im Team
+
+Die zähesten Probleme waren nicht kryptografisch, sondern organisatorisch:
+
+- **Ein Token-Satz verträgt nur einen Issuer.** Der Zugang zum Status Registry läuft über einen Refresh-Token, der bei jeder Verwendung rotiert. Starten zwei Teammitglieder je einen Issuer mit denselben Tokens, sperrt der zweite den ersten aus. Ohne gültiges Token lassen sich keine Statuslisten schreiben, also auch keine Nachweise widerrufen.
+- **Geheimnisse wandern ins Git.** Wir mussten die Tokens und privaten Schlüssel im Team teilen und legten sie dafür bewusst im Repository ab. Für den Hackathon der einfachste Weg, aber keine dauerhafte Lösung für Geheimnisse.
+- **Die Management-API hat kein Login.** Sie ist für den Betrieb hinter einem Backend gedacht, Anfragen aus dem Browser lehnt sie per CORS ab. Wer sie über einen Tunnel öffentlich macht, macht sie für alle öffentlich.
+- **Die Images gibt es nur für amd64.** Auf Macs mit Apple-Chip laufen sie emuliert, dann aber problemlos.
+
+Aus diesen Erfahrungen ist in der Nacht danach noch ein Setup-Assistent in unserer App entstanden. Er führt durch Werkzeuge, API-Zugang, eigene DID, Trust-Onboarding und Start. Jede Person bekommt ihre eigene Organisation und ihren eigenen Token-Satz, und Geheimnisse bleiben lokal.
+
+## Fazit
+
+- **Die Infrastruktur trägt.** Mit den Containern und Registern des Bundes hatten wir an einem Tag einen durchgängigen Ablauf: Universität stellt aus, Wallet speichert, Spital prüft. Kryptografie mussten wir keine selbst schreiben.
+- **Vertrauen kommt zuerst.** Das Trust-Onboarding ist keine Formalität am Schluss, sondern die Voraussetzung dafür, dass die Wallet überhaupt mit einem spricht. Es gehört an den Anfang jedes Projekts.
+- **Die Werkzeuge sind jung.** Cookbooks hinken dem Code hinterher, Fehlermeldungen sind allgemein, Versionen ändern sich. Der offene Quellcode der Wallets hilft bei der Fehlersuche, wenn man bereit ist, ihn zu lesen.
+- **Die spannenden Fragen liegen zwischen den Bausteinen.** Wer prüft die Identität, wer erfährt von einem Widerruf, wer hält die Schlüssel? swiyu liefert die Bühne. Die konkreten Abläufe muss jemand orchestrieren, und dort liegt die eigentliche Arbeit.
+
+## Weiterführende Links
+
+- [swiyu: Vertrauensinfrastruktur des Bundes](https://swiyu.admin.ch/)
+- [swiyu Cookbooks](https://swiyu-admin-ch.github.io/cookbooks/)
+- [swiyu Wallet für iOS (Quellcode)](https://github.com/swiyu-admin-ch/eidch-ios-wallet)
+- [swiyu Wallet für Android (Quellcode)](https://github.com/swiyu-admin-ch/eidch-android-wallet)
+- [swiyu-issuer](https://github.com/swiyu-admin-ch/swiyu-issuer)
+- [swiyu-verifier](https://github.com/swiyu-admin-ch/swiyu-verifier)

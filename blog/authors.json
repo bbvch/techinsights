@@ -112,5 +112,31 @@
       "github": "mobamoh",
       "linkedin": "mohamedbamoh"
     }
+  },
+  "osmanarikan": {
+    "name": "Osman Can Arikan",
+    "title": "Senior Software Engineer (Web)",
+    "description": "Osman Can Arikan is a Senior Software Engineer at bbv Software Services AG who modernizes existing web applications, designs new ones and sets up their architecture.",
+    "url": "/authors/osmanarikan",
+    "imageURL": "/img/authors/OsmanArikan.jpg",
+    "page": true,
+    "image": "",
+    "socials": {
+      "linkedin": "osman-can-arikan",
+      "github": "osman2109"
+    }
+  },
+  "leonschoenawa": {
+    "name": "Leon Schönawa",
+    "title": "Software Engineer",
+    "description": "Leon Schönawa is a software engineer focused on building modern web applications. He is passionate about crafting software that helps people get things done faster, easier, and ultimately better.",
+    "url": "/authors/leonschoenawa",
+    "imageURL": "/img/authors/LeonSchoenawa.jpg",
+    "page": true,
+    "image": "",
+    "socials": {
+      "linkedin": "leon-schoenawa",
+      "github": "lschoenawa"
+    }
   }
 }
