@@ -1,0 +1,107 @@
+---
+title: "Reusable MCP server templates: connecting AI agents to your systems without handing over the keys"
+description: "AI agents become useful when they can see real data. We built an in-house catalog of MCP server templates that lets us connect agents to more than 40 systems quickly, read-only by default and fully reproducible."
+authors:
+  - panagos
+tags: [ai-assisted-development, security, least-privilege, architecture]
+image: ./images/cover.png
+date: 2027-01-05
+---
+
+An AI agent that only sees what you paste into a chat window is a clever assistant. An agent that can look at your actual logs, metrics, tickets and databases is a colleague who can help during an incident at two in the morning. The difference between the two is a connection, and how that connection is built decides whether you can trust it.
+
+At bbv, we built an in-house platform for exactly that: a curated catalog of reusable MCP server templates. It lets our engineers connect AI agents to the systems in your projects in minutes, with security and quality decided once, up front, rather than again in every project.
+
+{/* truncate */}
+
+## Why connecting agents is harder than it looks
+
+The [Model Context Protocol (MCP)](https://modelcontextprotocol.io) has become the standard way to connect AI agents to real systems. Claude, GitHub Copilot in VS Code, Cursor, n8n and many other tools speak it. An MCP server sits between the agent and a system such as a database or a monitoring tool, and decides which actions the agent can take.
+
+As soon as teams started using agents in projects, the requests followed:
+
+- "Can the agent read the reporting database?"
+- "Can it look at the monitoring data during an incident?"
+- "Can it tell me why last night's deployment failed?"
+
+Each request used to end in one of three unsatisfying ways.
+
+1. **Install a community server.** It is fast, but it brings unknown code into your environment and often far more permissions than anyone needs. My colleague Jeremy describes this in [Sandbox All the Things](https://techinsights.bbv.ch/2026/09/28/sandbox-all-the-things): the popular GitHub server, for example, gets full access to all repositories. That is a difficult conversation with any security or compliance team.
+2. **Build one by hand.** It is safer, but every project solves the same problems again, and every server ends up with its own quality level and its own blind spots.
+3. **Don't connect the agent.** It stays blind, and the productivity gain never happens.
+
+For a company that works inside its customers' environments, there is one more question that matters more than speed. When an agent does something unexpected, can we say exactly what code was running and what it was allowed to do?
+
+## Our answer: build the factory, not another server
+
+We decided not to write yet another MCP server. Instead, we built the platform that produces them.
+
+An engineer chooses which systems the agent should reach. The platform then shows every single action the agent will be able to take, clearly labeled as read-only or not, together with every setting the server needs. One click later, the engineer has a complete, tested, ready-to-run server. It runs on a laptop, in a container, or as a shared service for a whole team.
+
+Behind the scenes, every template comes from one carefully maintained reference implementation. Every connector in the catalog has been written, reviewed and tested by our engineers, and every generated server inherits the same rules. Nothing depends on who happened to build it or how much time the project had.
+
+## More than 40 systems, one quality bar
+
+The catalog covers 42 connectors for the systems we meet again and again in customer projects:
+
+- **Databases and search:** PostgreSQL, MySQL and MariaDB, Elasticsearch and OpenSearch, and the Qdrant vector database.
+- **Monitoring and observability:** Prometheus, Grafana, Datadog, AWS CloudWatch and OpenTelemetry tracing.
+- **Cloud and infrastructure:** AWS, Azure, CloudFormation, Docker, Terraform, Helm and Argo CD.
+- **Source control and delivery:** Git, GitHub, GitLab, Jenkins and SonarQube.
+- **Collaboration and knowledge:** Jira, Confluence and MediaWiki.
+- **Development and testing:** the build tools of Node.js, Python, Java, .NET, Go, Rust, PHP and Ruby, test runners, and browser automation with Playwright and Selenium.
+- **Integration:** internal REST and GraphQL APIs, webhooks, and a starter template for anything that is not in the catalog yet.
+
+That breadth reflects our portfolio. The same platform serves a team building a cloud-native web backend and a team developing embedded firmware.
+
+## Safe by default, not safe by discipline
+
+This is the part we care about most, and it is a direct answer to the permission problem.
+
+**Read-only out of the box.** By default, an agent can look but not touch. Out of 184 actions in the catalog, only 25 change anything, such as creating a ticket, triggering a build, restarting a container or rolling back a release. Those are not merely hidden or discouraged. Unless a team deliberately switches them on for a specific system, they don't exist in the server at all. An agent cannot misuse a capability it was never given.
+
+**Narrow by design.** Where a system could be dangerous, the protection is built into the connector itself:
+
+- Database queries run in read-only transactions, one statement at a time, with time limits and a cap on how much data comes back.
+- Build and test tools only run a fixed list of approved commands. The agent can ask for "run the tests", but it can never type its own command line.
+- Infrastructure tools can inspect and plan, but never apply changes. Terraform has no "apply", for example.
+- Browser automation can be restricted to approved websites.
+
+**Transparent up front.** Before anything is generated, the engineer sees every action and every setting. There are no surprises after deployment.
+
+**Defense in depth.** None of this replaces good credentials. Each connector asks for a least-privilege account, and the servers fit well with sandboxed agents. The template makes sure that the tool itself is narrow, even if somebody grants the account a little too much.
+
+## Every server can be explained, months later
+
+Every server the platform produces is reproducible. The same request on the same platform version always produces exactly the same files, down to the last byte, and the server carries a unique fingerprint that proves it. Each generated project also records which request and which platform version produced it.
+
+So when someone asks "which version was running in that environment three months ago, and what could it do?", the answer is a precise record, not an educated guess. In regulated industries such as medical technology, finance or the public sector, that is the difference between a smooth audit and an uncomfortable one.
+
+The platform keeps itself honest, too. The list of actions shown to engineers is not written by hand. It is read directly from the running code, so the description can never drift away from what the server actually does. Every change to the catalog runs through hundreds of automated tests, and every generated server ships with its own test that fails if its set of actions ever changes unexpectedly.
+
+## Ordinary code that stays in your environment
+
+There is no third-party service in the middle and no data leaving the environment it belongs to. What the platform produces is plain, readable source code, not a black box that calls home. A security team can review it line by line, and the server runs wherever the data already lives: on premises, in your cloud account, or right next to the system it connects to.
+
+The servers also come with the practical details that usually take the longest to get right: settings that are checked completely at startup, access tokens for shared deployments, protection against oversized answers that would overwhelm the agent, error messages the agent can understand and recover from, and ready-made setup instructions for the common AI tools.
+
+## What this looks like in a project
+
+Imagine an operations team that wants an assistant for on-call duty. They pick the tracing and Prometheus connectors and receive a server with eight actions, all of them read-only: find failing requests, follow a trace through the services, and check the matching metrics. They add the addresses of their monitoring systems, start the server next to them, and connect it to the AI tool they already use. The agent can now investigate an incident together with the engineer, and it cannot change anything while doing so.
+
+Or imagine a support team that uses n8n for automation and wants its agent to answer questions about customer orders. They pick the PostgreSQL connector, point it at a read-only database account, and the agent can explore the schema and answer questions such as "how many orders from Switzerland were delayed last week?", without any way to modify a single row.
+
+In both cases, the conversation with the customer's security team is short: read-only by default, no data leaving the environment, reviewable code, and a fingerprint that identifies exactly what was deployed.
+
+## What this means for you
+
+- **Speed without shortcuts.** Connecting an agent to a new system is no longer a small project of its own. The safe path is also the fast path.
+- **One quality bar.** Every connection follows the same security and quality rules, no matter which team built it or which system it reaches.
+- **Easy to approve.** Read-only by default, explicit opt-in for anything more, no external services, and a verifiable record of what is running.
+- **Experience built in.** The catalog captures what our engineers know about connecting agents to real systems, so your project starts from that experience instead of from zero.
+
+## What's next
+
+We keep growing the catalog as our teams and customers ask for new systems, and we apply the same approach wherever AI agents meet production systems.
+
+If you are exploring agentic workflows and wondering how to connect AI to your systems without handing over the keys, talk to us. We are happy to show you the platform and share what we have learned.

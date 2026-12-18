@@ -112,5 +112,18 @@
       "github": "mobamoh",
       "linkedin": "mohamedbamoh"
     }
+  },
+  "panagos": {
+    "name": "Panayiotis Stathis",
+    "title": "Senior Software Engineer",
+    "description": "Panayiotis Stathis is a Senior Software Engineer and CTO Board Member at bbv Greece with 12+ years of experience across backend, cloud and full-stack systems. He works mostly with Node.js, TypeScript, Java and AWS serverless architectures, and enjoys taking legacy platforms through architectural redesigns, from aging Spring Boot stacks to modern cloud-native services. He cares about maintainable code and pragmatic engineering practices, helps shape technical direction as bbv moves through its AI transformation, and maintains JojoScript, an open-source JavaScript pipeline and execution runtime.",
+    "url": "https://www.linkedin.com/in/stathis-panayiotis/",
+    "imageURL": "/img/authors/PanayiotisStathis.jpg",
+    "page": true,
+    "image": "",
+    "socials": {
+      "linkedin": "stathis-panayiotis",
+      "github": "panagos"
+    }
   }
 }
