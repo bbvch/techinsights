@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import yaml from 'js-yaml';
 
 export const COMMENT_MARKER = '<!-- ai-blog-review -->';
@@ -8,6 +9,15 @@ const POST_PATH = /^blog\/(?:[^/]+\/index|[^/]+)\.mdx?$/;
 
 export function findChangedPosts(changedFiles) {
   return changedFiles.map((f) => f.trim().replace(/\\/g, '/')).filter((f) => POST_PATH.test(f));
+}
+
+export function listChangedFiles(cwd) {
+  return execFileSync('git', ['diff', '--name-only', '--diff-filter=AMR', 'HEAD^1', 'HEAD'], {
+    cwd,
+    encoding: 'utf8',
+  })
+    .split(/\r?\n/)
+    .filter(Boolean);
 }
 
 export function parsePost(source) {

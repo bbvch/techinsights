@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 // AI review for blog posts in pull requests. See .github/workflows/blog-ai-review.yml.
-import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +8,7 @@ import {
   cleanArticle,
   fillTemplate,
   findChangedPosts,
+  listChangedFiles,
   loadPersonas,
   parsePost,
   renderComment,
@@ -181,8 +181,7 @@ async function main() {
   const event = env.GITHUB_EVENT_PATH ? JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8')) : {};
   const pr = event.pull_request;
   const repo = env.GITHUB_REPOSITORY;
-  const baseSha = env.BASE_SHA || pr?.base?.sha;
-  if (!pr || !repo || !baseSha) throw new Error('This script must run in a pull_request workflow.');
+  if (!pr || !repo) throw new Error('This script must run in a pull_request workflow.');
 
   if (env.BLOG_REVIEW_TEST_MODE === '1') {
     console.log('Test mode enabled. Publishing a fixed comment without LLM calls.');
@@ -200,11 +199,7 @@ async function main() {
     return;
   }
 
-  const diff = execFileSync('git', ['diff', '--name-only', '--diff-filter=AMR', baseSha, 'HEAD'], {
-    cwd: root,
-    encoding: 'utf8',
-  });
-  const files = findChangedPosts(diff.split('\n')).filter((f) => existsSync(path.resolve(root, f)));
+  const files = findChangedPosts(listChangedFiles(root)).filter((f) => existsSync(path.resolve(root, f)));
   if (files.length === 0) {
     console.log('No new or changed blog posts found.');
     return;

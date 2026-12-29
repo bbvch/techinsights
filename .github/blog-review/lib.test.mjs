@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import {
   COMMENT_MARKER,
   cleanArticle,
   findChangedPosts,
+  listChangedFiles,
   loadPersonas,
   overallScore,
   parsePost,
@@ -44,6 +49,37 @@ test('findChangedPosts keeps only blog post files', () => {
     ]),
     ['blog/2026-10-19-x/index.mdx', 'blog/single-post.md'],
   );
+});
+
+test('listChangedFiles excludes posts published on main after the PR branch was created', (t) => {
+  const repo = mkdtempSync(path.join(os.tmpdir(), 'blog-review-'));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
+  const addPost = (directory, title) => {
+    const file = path.join(repo, 'blog', directory, 'index.mdx');
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, `---\ntitle: ${title}\n---\n\nArticle`);
+  };
+
+  git('init', '--initial-branch=main');
+  git('config', 'user.name', 'Blog Review Test');
+  git('config', 'user.email', 'blog-review-test@example.com');
+  writeFileSync(path.join(repo, 'README.md'), 'Initial commit');
+  git('add', '.');
+  git('commit', '-m', 'Initial commit');
+
+  git('checkout', '-b', 'pull-request');
+  addPost('pr-post', 'PR post');
+  git('add', '.');
+  git('commit', '-m', 'Add PR post');
+
+  git('checkout', 'main');
+  addPost('published-after-branch', 'Already published');
+  git('add', '.');
+  git('commit', '-m', 'Publish another post');
+  git('merge', '--no-ff', '--no-edit', 'pull-request');
+
+  assert.deepEqual(listChangedFiles(repo), ['blog/pr-post/index.mdx']);
 });
 
 test('parsePost reads title and tags from frontmatter', () => {
